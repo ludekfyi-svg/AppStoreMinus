@@ -1,9 +1,28 @@
 import SwiftUI
 import UniformTypeIdentifiers
-public import Combine
+internal import Combine
+
+private enum ActiveImporter: Identifiable {
+    case pairing
+    case ipa
+
+    var id: Self { self }
+}
 
 struct ContentView: View {
     @StateObject private var vm = InstallViewModel()
+    @State private var activeImporter: ActiveImporter?
+
+    private var allowedContentTypes: [UTType] {
+        switch activeImporter {
+        case .pairing:
+            return [.propertyList, .data]
+        case .ipa:
+            return [UTType(filenameExtension: "ipa") ?? .data]
+        case nil:
+            return [.data]
+        }
+    }
 
     var body: some View {
         Group {
@@ -16,6 +35,25 @@ struct ContentView: View {
                     mainContent
                 }
                 .navigationViewStyle(.stack)
+            }
+        }
+        .fileImporter(
+            isPresented: Binding(
+                get: { activeImporter != nil },
+                set: { if !$0 { activeImporter = nil } }
+            ),
+            allowedContentTypes: allowedContentTypes,
+            allowsMultipleSelection: false
+        ) { result in
+            let current = activeImporter
+            activeImporter = nil
+            switch current {
+            case .pairing:
+                vm.handlePairingImport(result)
+            case .ipa:
+                vm.handleIpaImport(result)
+            case nil:
+                break
             }
         }
     }
@@ -31,7 +69,7 @@ struct ContentView: View {
                     .font(.subheadline)
                 Spacer()
                 Button("Import…") {
-                    vm.showPairingImporter = true
+                    activeImporter = .pairing
                 }
                 .buttonStyle(.bordered)
             }
@@ -52,7 +90,7 @@ struct ContentView: View {
 
             // IPA selection
             Button {
-                vm.showIpaImporter = true
+                activeImporter = .ipa
             } label: {
                 Label(
                     vm.ipaURL.map { $0.lastPathComponent } ?? "Select .ipa File",
@@ -104,20 +142,6 @@ struct ContentView: View {
         }
         .padding(.vertical)
         .navigationTitle("AppStoreMinus")
-        .fileImporter(
-            isPresented: $vm.showPairingImporter,
-            allowedContentTypes: [.propertyList, .data],
-            allowsMultipleSelection: false
-        ) { result in
-            vm.handlePairingImport(result)
-        }
-        .fileImporter(
-            isPresented: $vm.showIpaImporter,
-            allowedContentTypes: [UTType(filenameExtension: "ipa") ?? .data],
-            allowsMultipleSelection: false
-        ) { result in
-            vm.handleIpaImport(result)
-        }
     }
 }
 
