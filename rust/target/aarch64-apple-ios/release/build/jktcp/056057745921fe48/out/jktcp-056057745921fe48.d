@@ -1,0 +1,11 @@
+/Users/mohsen/Documents/GitHub/AppStoreMinus/rust/target/aarch64-apple-ios/release/build/jktcp/056057745921fe48/out/jktcp-056057745921fe48.d: /Users/mohsen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jktcp-0.1.8/src/lib.rs /Users/mohsen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jktcp-0.1.8/src/adapter.rs /Users/mohsen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jktcp-0.1.8/src/handle.rs /Users/mohsen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jktcp-0.1.8/src/packets.rs /Users/mohsen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jktcp-0.1.8/src/stream.rs
+
+/Users/mohsen/Documents/GitHub/AppStoreMinus/rust/target/aarch64-apple-ios/release/build/jktcp/056057745921fe48/out/libjktcp-056057745921fe48.rlib: /Users/mohsen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jktcp-0.1.8/src/lib.rs /Users/mohsen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jktcp-0.1.8/src/adapter.rs /Users/mohsen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jktcp-0.1.8/src/handle.rs /Users/mohsen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jktcp-0.1.8/src/packets.rs /Users/mohsen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jktcp-0.1.8/src/stream.rs
+
+/Users/mohsen/Documents/GitHub/AppStoreMinus/rust/target/aarch64-apple-ios/release/build/jktcp/056057745921fe48/out/libjktcp-056057745921fe48.rmeta: /Users/mohsen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jktcp-0.1.8/src/lib.rs /Users/mohsen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jktcp-0.1.8/src/adapter.rs /Users/mohsen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jktcp-0.1.8/src/handle.rs /Users/mohsen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jktcp-0.1.8/src/packets.rs /Users/mohsen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jktcp-0.1.8/src/stream.rs
+
+/Users/mohsen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jktcp-0.1.8/src/lib.rs:
+/Users/mohsen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jktcp-0.1.8/src/adapter.rs:
+/Users/mohsen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jktcp-0.1.8/src/handle.rs:
+/Users/mohsen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jktcp-0.1.8/src/packets.rs:
+/Users/mohsen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jktcp-0.1.8/src/stream.rs:

@@ -5,9 +5,11 @@
 //! installd can verify the embedded sinf / DRM.
 
 use std::ffi::{CStr, CString};
+use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::os::raw::c_char;
 use std::path::Path;
+use std::pin::Pin;
 use std::sync::OnceLock;
 
 use idevice::remote_pairing::{RemotePairingClient, RpPairingFile, RpPairingSocket};
@@ -41,6 +43,10 @@ fn report(cb: ProgressCb, percent: i32, msg: &str) {
             f(percent, c.as_ptr());
         }
     }
+}
+
+fn pin_callback() -> Pin<Box<dyn Future<Output = String> + Send>> {
+    Box::pin(async { String::new() })
 }
 
 /// Install an untouched FairPlay-encrypted IPA.
@@ -95,7 +101,8 @@ async fn install_async(pairing_path: &str, ipa_path: &str, cb: ProgressCb) -> Re
     })?;
 
     report(cb, 5, "Connecting via remote pairing…");
-    let target = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 7, 0, 1)), 49152);
+    let mut rsd_ip = IpAddr::V4(Ipv4Addr::new(10, 7, 0, 1));
+    let target = SocketAddr::new(rsd_ip, 49152);
     let stream = TcpStream::connect(target).await.map_err(|e| {
         error!("remote pairing tcp connect: {e:?}");
         report(cb, -1, &format!("Remote pairing TCP connect failed: {e} | {e:?}"));
@@ -103,20 +110,26 @@ async fn install_async(pairing_path: &str, ipa_path: &str, cb: ProgressCb) -> Re
     })?;
 
     let mut rp_client = RemotePairingClient::new(RpPairingSocket::new(stream), "AppStoreMinus");
-    let session = rp_client.connect(&mut pairing).await.map_err(|e| {
+    rp_client.connect(&mut pairing, pin_callback).await.map_err(|e| {
         error!("remote pairing connect: {e:?}");
         report(cb, -1, &format!("Remote pairing session failed: {e} | {e:?}"));
         -12
     })?;
 
+    let rsd_stream = TcpStream::connect(target).await.map_err(|e| {
+        error!("rsd tcp connect: {e:?}");
+        report(cb, -1, &format!("RSD TCP connect failed: {e} | {e:?}"));
+        -13
+    })?;
+
     report(cb, 10, "Starting RSD handshake…");
-    let mut rsd = RsdHandshake::new(session).await.map_err(|e| {
+    let mut rsd = RsdHandshake::new(rsd_stream).await.map_err(|e| {
         error!("rsd handshake: {e:?}");
         report(cb, -1, &format!("RSD handshake failed: {e} | {e:?}"));
         -13
     })?;
 
-    let mut afc = AfcClient::connect_rsd(&mut rsd).await.map_err(|e| {
+    let mut afc = AfcClient::connect_rsd(&mut rsd_ip, &mut rsd).await.map_err(|e| {
         error!("afc connect_rsd: {e:?}");
         report(cb, -1, &format!("Failed to connect AFC over RSD: {e} | {e:?}"));
         -14
@@ -167,7 +180,7 @@ async fn install_async(pairing_path: &str, ipa_path: &str, cb: ProgressCb) -> Re
     drop(remote);
 
     report(cb, 75, "Connecting installation_proxy over RSD…");
-    let mut inst = InstallationProxyClient::connect_rsd(&mut rsd).await.map_err(|e| {
+    let mut inst = InstallationProxyClient::connect_rsd(&mut rsd_ip, &mut rsd).await.map_err(|e| {
         error!("instproxy connect_rsd: {e:?}");
         report(cb, -1, &format!("Failed to connect installation_proxy over RSD: {e} | {e:?}"));
         -32
