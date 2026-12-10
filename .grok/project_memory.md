@@ -1,0 +1,2 @@
+- AppStoreMinus: on-device iOS app (SwiftUI + Rust) to install untouched FairPlay-encrypted App Store IPAs via loopback VPN (10.7.0.1) using idevice crate (AFC + installation_proxy). Requires SideStore/LiveContainer + LocalDevVPN + .mobiledevicepairing. Repo: https://github.com/ludekfyi-svg/AppStoreMinus [2026-12-10]
+- Target: aarch64-apple-ios static lib + C FFI + SwiftUI single-screen UI + GitHub Actions unsigned IPA build [2026-12-10]
