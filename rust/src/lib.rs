@@ -108,11 +108,11 @@ async fn install_async(pairing_path: &str, ipa_path: &str, cb: ProgressCb) -> Re
         -11
     })?;
 
-    if let Ok(val) = lockdown.get_value(Some("ProductVersion"), None).await {
-        report(cb, 7, &format!("lockdownd reachable (ProductVersion: {val:?})"));
-    } else {
-        report(cb, 7, "lockdownd connected; skipping/failing ProductVersion probe");
+        match lockdown.get_value(Some("ProductVersion"), None).await {
+        Ok(val) => report(cb, 7, &format!("get_value ok: {val:?}")),
+        Err(e) => report(cb, 7, &format!("get_value err: {e} | {e:?}")),
     }
+
 
     let pairing_file = provider.get_pairing_file().await.map_err(|e| {
         report(cb, -1, &format!("pairing file from provider: {e} | {e:?}"));
