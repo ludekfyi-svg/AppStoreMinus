@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import UIKit
 internal import Combine
 
 private enum ActiveImporter: String, Identifiable {
@@ -7,23 +8,71 @@ private enum ActiveImporter: String, Identifiable {
     case ipa
 
     var id: Self { self }
+
+    var contentTypes: [UTType] {
+        switch self {
+        case .pairing:
+            var types: [UTType] = [.propertyList, .xmlPropertyList, .data, .item]
+            if let pairingType = UTType(filenameExtension: "mobiledevicepairing") {
+                types.insert(pairingType, at: 0)
+            }
+            if let plistType = UTType(filenameExtension: "plist") {
+                types.insert(plistType, at: 0)
+            }
+            return types
+        case .ipa:
+            var types: [UTType] = [.data, .item]
+            if let ipaType = UTType(filenameExtension: "ipa") {
+                types.insert(ipaType, at: 0)
+            }
+            return types
+        }
+    }
+}
+
+private struct DocumentPickerRepresentable: UIViewControllerRepresentable {
+    let contentTypes: [UTType]
+    let onLog: (String) -> Void
+    let onComplete: (Result<[URL], Error>) -> Void
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        onLog("Creating UIDocumentPickerViewController (\(contentTypes.map(\.identifier).joined(separator: ", ")))")
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: contentTypes, asCopy: false)
+        picker.allowsMultipleSelection = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onLog: onLog, onComplete: onComplete)
+    }
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        private let onLog: (String) -> Void
+        private let onComplete: (Result<[URL], Error>) -> Void
+
+        init(onLog: @escaping (String) -> Void, onComplete: @escaping (Result<[URL], Error>) -> Void) {
+            self.onLog = onLog
+            self.onComplete = onComplete
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            onLog("Delegate didPickDocumentsAt count=\(urls.count)")
+            onComplete(.success(urls))
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            onLog("Delegate documentPickerWasCancelled")
+            onComplete(.failure(CancellationError()))
+        }
+    }
 }
 
 struct ContentView: View {
     @StateObject private var vm = InstallViewModel()
     @State private var activeImporter: ActiveImporter?
-    @State private var showImporter = false
-
-    private var allowedContentTypes: [UTType] {
-        switch activeImporter {
-        case .pairing:
-            return [.propertyList, .xmlPropertyList, .data, .item]
-        case .ipa:
-            return [UTType(filenameExtension: "ipa") ?? .data, .data, .item]
-        case nil:
-            return [.data, .item]
-        }
-    }
 
     var body: some View {
         Group {
@@ -38,33 +87,27 @@ struct ContentView: View {
                 .navigationViewStyle(.stack)
             }
         }
-        .onChange(of: showImporter) { newValue in
-            vm.logEvent("showImporter -> \(newValue) (active: \(activeImporter?.rawValue ?? "nil"))")
+        .sheet(item: $activeImporter) { importer in
+            DocumentPickerRepresentable(
+                contentTypes: importer.contentTypes,
+                onLog: { msg in
+                    Task { @MainActor in
+                        vm.logEvent(msg)
+                    }
+                },
+                onComplete: { result in
+                    Task { @MainActor in
+                        vm.logEvent("Picker completed for \(importer.rawValue)")
+                        switch importer {
+                        case .pairing:
+                            vm.handlePairingImport(result)
+                        case .ipa:
+                            vm.handleIpaImport(result)
+                        }
+                    }
+                }
+            )
         }
-        .fileImporter(
-            isPresented: $showImporter,
-            allowedContentTypes: allowedContentTypes,
-            allowsMultipleSelection: false
-        ) { result in
-            let current = activeImporter
-            vm.logEvent(".fileImporter returned (active was: \(current?.rawValue ?? "nil"))")
-            showImporter = false
-            activeImporter = nil
-            switch current {
-            case .pairing:
-                vm.handlePairingImport(result)
-            case .ipa:
-                vm.handleIpaImport(result)
-            case nil:
-                vm.logEvent("WARNING: callback ran with activeImporter == nil")
-            }
-        }
-    }
-
-    private func openImporter(_ type: ActiveImporter) {
-        vm.logEvent("Tap '\(type.rawValue)' -> setting activeImporter=\(type.rawValue), showImporter=true")
-        activeImporter = type
-        showImporter = true
     }
 
     @ViewBuilder
@@ -78,7 +121,8 @@ struct ContentView: View {
                     .font(.subheadline)
                 Spacer()
                 Button("Import…") {
-                    openImporter(.pairing)
+                    vm.logEvent("Tap pairing -> presenting sheet")
+                    activeImporter = .pairing
                 }
                 .buttonStyle(.bordered)
             }
@@ -99,7 +143,8 @@ struct ContentView: View {
 
             // IPA selection
             Button {
-                openImporter(.ipa)
+                vm.logEvent("Tap ipa -> presenting sheet")
+                activeImporter = .ipa
             } label: {
                 Label(
                     vm.ipaURL.map { $0.lastPathComponent } ?? "Select .ipa File",
@@ -153,6 +198,7 @@ struct ContentView: View {
         .navigationTitle("AppStoreMinus")
     }
 }
+
 
 @MainActor
 final class InstallViewModel: ObservableObject {
