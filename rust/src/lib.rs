@@ -102,19 +102,26 @@ async fn install_async(pairing_path: &str, ipa_path: &str, cb: ProgressCb) -> Re
     };
 
     // Start lockdown session so services can be started.
-    let mut lockdown = LockdownClient::connect(&provider).await.map_err(|e| {
-        error!("lockdown connect: {e}");
-        report(cb, -1, &format!("Lockdown connect failed (is LocalDevVPN active?): {e}"));
+        let mut lockdown = LockdownClient::connect(&provider).await.map_err(|e| {
+        error!("lockdown connect: {e:?}");
+        report(cb, -1, &format!("Lockdown connect failed: {e} | {e:?}"));
         -11
     })?;
 
+    if let Ok(val) = lockdown.get_value(Some("ProductVersion"), None).await {
+        report(cb, 7, &format!("lockdownd reachable (ProductVersion: {val:?})"));
+    } else {
+        report(cb, 7, "lockdownd connected; skipping/failing ProductVersion probe");
+    }
+
     let pairing_file = provider.get_pairing_file().await.map_err(|e| {
-        report(cb, -1, &format!("pairing file from provider: {e}"));
+        report(cb, -1, &format!("pairing file from provider: {e} | {e:?}"));
         -12
     })?;
+
     lockdown.start_session(&pairing_file).await.map_err(|e| {
-        error!("start_session: {e}");
-        report(cb, -1, &format!("Lockdown session failed: {e}"));
+        error!("start_session: {e:?}");
+        report(cb, -1, &format!("Lockdown session failed: {e} | {e:?}"));
         -13
     })?;
 
