@@ -5,19 +5,20 @@
 //! installd can verify the embedded sinf / DRM.
 
 use std::ffi::{CStr, CString};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::os::raw::c_char;
 use std::path::Path;
 use std::sync::OnceLock;
 
-use idevice::pairing_file::PairingFile;
-use idevice::provider::{IdeviceProvider, TcpProvider};
+use idevice::remote_pairing::{RemotePairingClient, RpPairingFile, RpPairingSocket};
+use idevice::rsd::RsdHandshake;
 use idevice::services::afc::opcode::AfcFopenMode;
 use idevice::services::afc::AfcClient;
 use idevice::services::installation_proxy::InstallationProxyClient;
-use idevice::services::lockdown::LockdownClient;
-use idevice::IdeviceService;
+use idevice::RsdService;
 use log::{error, info};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
 
 /// Progress callback type: (percent 0-100, null-terminated UTF-8 status message)
 pub type ProgressCb = Option<extern "C" fn(i32, *const c_char)>;
@@ -86,61 +87,40 @@ pub unsafe extern "C" fn install_encrypted_ipa(
 }
 
 async fn install_async(pairing_path: &str, ipa_path: &str, cb: ProgressCb) -> Result<(), i32> {
-    report(cb, 0, "Reading pairing file…");
-    let pairing = PairingFile::read_from_file(Path::new(pairing_path)).map_err(|e| {
-        error!("pairing file: {e}");
-        report(cb, -1, &format!("Failed to read pairing file: {e}"));
+    report(cb, 0, "Reading remote pairing file…");
+    let mut pairing = RpPairingFile::read_from_file(Path::new(pairing_path)).await.map_err(|e| {
+        error!("remote pairing file: {e:?}");
+        report(cb, -1, &format!("Failed to read remote pairing file: {e} | {e:?}"));
         -10
     })?;
 
-    report(cb, 5, "Connecting to lockdownd at 10.7.0.1…");
-    let provider = TcpProvider {
-        addr: "10.7.0.1".parse().unwrap(),
-        scope_id: None,
-        pairing_file: pairing,
-        label: "AppStoreMinus".to_string(),
-    };
-
-    // Start lockdown session so services can be started.
-        let mut lockdown = LockdownClient::connect(&provider).await.map_err(|e| {
-        error!("lockdown connect: {e:?}");
-        report(cb, -1, &format!("Lockdown connect failed: {e} | {e:?}"));
+    report(cb, 5, "Connecting via remote pairing…");
+    let target = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 7, 0, 1)), 49152);
+    let stream = TcpStream::connect(target).await.map_err(|e| {
+        error!("remote pairing tcp connect: {e:?}");
+        report(cb, -1, &format!("Remote pairing TCP connect failed: {e} | {e:?}"));
         -11
     })?;
 
-        match lockdown.get_value(Some("ProductVersion"), None).await {
-        Ok(val) => report(cb, 7, &format!("get_value ok: {val:?}")),
-        Err(e) => report(cb, 7, &format!("get_value err: {e} | {e:?}")),
-    }
-
-
-    let pairing_file = provider.get_pairing_file().await.map_err(|e| {
-        report(cb, -1, &format!("pairing file from provider: {e} | {e:?}"));
+    let mut rp_client = RemotePairingClient::new(RpPairingSocket::new(stream), "AppStoreMinus");
+    let session = rp_client.connect(&mut pairing).await.map_err(|e| {
+        error!("remote pairing connect: {e:?}");
+        report(cb, -1, &format!("Remote pairing session failed: {e} | {e:?}"));
         -12
     })?;
 
-    lockdown.start_session(&pairing_file).await.map_err(|e| {
-        error!("start_session: {e:?}");
-        report(cb, -1, &format!("Lockdown session failed: {e} | {e:?}"));
+    report(cb, 10, "Starting RSD handshake…");
+    let mut rsd = RsdHandshake::new(session).await.map_err(|e| {
+        error!("rsd handshake: {e:?}");
+        report(cb, -1, &format!("RSD handshake failed: {e} | {e:?}"));
         -13
     })?;
 
-    report(cb, 10, "Starting AFC service…");
-    let (afc_port, _ssl) = lockdown
-        .start_service("com.apple.afc")
-        .await
-        .map_err(|e| {
-            error!("start afc: {e}");
-            report(cb, -1, &format!("Failed to start AFC: {e}"));
-            -14
-        })?;
-
-    // Re-connect for the service port (provider handles TLS + pairing).
-    let afc_device = provider.connect(afc_port).await.map_err(|e| {
-        report(cb, -1, &format!("AFC TCP connect failed: {e}"));
-        -15
+    let mut afc = AfcClient::connect_rsd(&mut rsd).await.map_err(|e| {
+        error!("afc connect_rsd: {e:?}");
+        report(cb, -1, &format!("Failed to connect AFC over RSD: {e} | {e:?}"));
+        -14
     })?;
-    let mut afc = AfcClient::new(afc_device);
 
     // Ensure PublicStaging exists
     report(cb, 15, "Preparing PublicStaging…");
@@ -186,29 +166,12 @@ async fn install_async(pairing_path: &str, ipa_path: &str, cb: ProgressCb) -> Re
     // Close the remote file so we can use `afc` again later
     drop(remote);
 
-    report(cb, 75, "Starting installation_proxy…");
-    // New lockdown connection for the second service
-    let mut lockdown2 = LockdownClient::connect(&provider).await.map_err(|e| {
-        report(cb, -1, &format!("Second lockdown connect failed: {e}"));
-        -30
+    report(cb, 75, "Connecting installation_proxy over RSD…");
+    let mut inst = InstallationProxyClient::connect_rsd(&mut rsd).await.map_err(|e| {
+        error!("instproxy connect_rsd: {e:?}");
+        report(cb, -1, &format!("Failed to connect installation_proxy over RSD: {e} | {e:?}"));
+        -32
     })?;
-    lockdown2.start_session(&pairing_file).await.map_err(|e| {
-        report(cb, -1, &format!("Second session failed: {e}"));
-        -31
-    })?;
-    let (inst_port, _ssl) = lockdown2
-        .start_service("com.apple.mobile.installation_proxy")
-        .await
-        .map_err(|e| {
-            report(cb, -1, &format!("Failed to start installation_proxy: {e}"));
-            -32
-        })?;
-
-    let inst_device = provider.connect(inst_port).await.map_err(|e| {
-        report(cb, -1, &format!("installation_proxy TCP connect failed: {e}"));
-        -33
-    })?;
-    let mut inst = InstallationProxyClient::new(inst_device);
 
     report(cb, 80, "Calling Install (PackagePath = PublicStaging/temp_restore.ipa)…");
     // No custom options – let installd handle FairPlay / sinf verification
