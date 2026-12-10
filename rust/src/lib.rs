@@ -10,13 +10,14 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use idevice::pairing_file::PairingFile;
-use idevice::provider::TcpProvider;
+use idevice::provider::{IdeviceProvider, TcpProvider};
 use idevice::services::afc::opcode::AfcFopenMode;
 use idevice::services::afc::AfcClient;
 use idevice::services::installation_proxy::InstallationProxyClient;
 use idevice::services::lockdown::LockdownClient;
 use idevice::IdeviceService;
 use log::{error, info};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// Progress callback type: (percent 0-100, null-terminated UTF-8 status message)
 pub type ProgressCb = Option<extern "C" fn(i32, *const c_char)>;
@@ -157,7 +158,6 @@ async fn install_async(pairing_path: &str, ipa_path: &str, cb: ProgressCb) -> Re
             -22
         })?;
 
-    use tokio::io::AsyncReadExt;
     let mut buf = vec![0u8; 64 * 1024]; // matches idevice MAX_TRANSFER
     let mut written: u64 = 0;
     loop {
@@ -168,7 +168,7 @@ async fn install_async(pairing_path: &str, ipa_path: &str, cb: ProgressCb) -> Re
         if n == 0 {
             break;
         }
-        remote.write(&buf[..n]).await.map_err(|e| {
+        remote.write_all(&buf[..n]).await.map_err(|e| {
             report(cb, -1, &format!("AFC write error: {e}"));
             -24
         })?;
@@ -176,7 +176,8 @@ async fn install_async(pairing_path: &str, ipa_path: &str, cb: ProgressCb) -> Re
         let pct = 20 + ((written as f64 / total) * 50.0) as i32; // 20-70 %
         report(cb, pct.min(70), &format!("Uploaded {} / {} bytes", written, total as u64));
     }
-    // FileDescriptor drops / closes on drop
+    // Close the remote file so we can use `afc` again later
+    drop(remote);
 
     report(cb, 75, "Starting installation_proxy…");
     // New lockdown connection for the second service

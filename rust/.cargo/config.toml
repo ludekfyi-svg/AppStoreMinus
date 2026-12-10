@@ -1,0 +1,36 @@
+# rust/.cargo/config.toml
+#
+# Pins the AppStoreMinus Rust staticlib to a minimum deployment target of
+# iOS 15.0, instead of rustc's default (which follows the iOS SDK version
+# and emits minos=27.2 on Xcode 27 — too new to link against an iOS 15 app
+# target).
+#
+# Two mechanisms, both pointing at 15.0:
+#
+#   [env] IPHONEOS_DEPLOYMENT_TARGET
+#       rustc reads this variable to decide what minOS to bake into each
+#       .o file's LC_BUILD_VERSION load command. This is the mechanism
+#       that actually fixes the staticlib's object files.
+#       force = true so this wins even if build-rust.sh or your shell
+#       exports a different IPHONEOS_DEPLOYMENT_TARGET.
+#
+#   [target.aarch64-apple-ios] rustflags
+#       Passes -miphoneos-version-min=15.0 to the linker. Doesn't affect
+#       the .o files in the staticlib (no link step for .a), but keeps
+#       the cdylib build consistent if cargo ever links one.
+#
+# Place this file at:  <repo>/rust/.cargo/config.toml
+# (i.e. next to rust/Cargo.toml, inside a .cargo/ subdirectory)
+#
+# Verify after rebuilding:
+#   otool -l -arch arm64 ../AppStoreMinusBridge/lib/libappstore_minus.a \
+#     | grep -A4 LC_BUILD_VERSION
+# Expect:  platform 2   minos 15.0.0   sdk 27.2
+
+[env]
+IPHONEOS_DEPLOYMENT_TARGET = { value = "15.0", force = true }
+
+[target.aarch64-apple-ios]
+rustflags = [
+  "-C", "link-arg=-miphoneos-version-min=15.0",
+]

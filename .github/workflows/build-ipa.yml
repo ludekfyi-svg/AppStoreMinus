@@ -18,6 +18,9 @@ jobs:
         with:
           targets: aarch64-apple-ios
 
+      - name: Install cbindgen
+        run: cargo install cbindgen
+
       - name: Cache Cargo
         uses: actions/cache@v4
         with:

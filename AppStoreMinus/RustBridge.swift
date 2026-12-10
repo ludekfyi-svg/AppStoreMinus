@@ -8,7 +8,7 @@ enum RustBridge {
     static func install(
         pairingPath: String,
         ipaPath: String,
-        onProgress: @escaping (Int32, String?) -> Void
+        onProgress: @Sendable @escaping (Int32, String?) -> Void
     ) -> Int32 {
         // Keep the closure alive for the duration of the call.
         let box = CallbackBox(onProgress)

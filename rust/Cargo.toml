@@ -11,7 +11,7 @@ name = "appstore_minus"
 crate-type = ["staticlib", "cdylib"]
 
 [dependencies]
-idevice = { version = "0.1.68", default-features = false, features = ["afc", "installation_proxy", "tcp", "pair"] }
+idevice = { version = "0.1.68", default-features = false, features = ["afc", "installation_proxy", "tcp", "pair", "rustls", "ring"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util"] }
 plist = "1"
 thiserror = "2"

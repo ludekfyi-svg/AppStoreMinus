@@ -1,107 +1,122 @@
 import SwiftUI
 import UniformTypeIdentifiers
+public import Combine
 
 struct ContentView: View {
     @StateObject private var vm = InstallViewModel()
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 20) {
-                // Pairing status
-                HStack {
-                    Image(systemName: vm.hasPairing ? "checkmark.seal.fill" : "xmark.seal")
-                        .foregroundStyle(vm.hasPairing ? .green : .red)
-                    Text(vm.hasPairing ? "Pairing file loaded" : "No pairing file")
-                        .font(.subheadline)
-                    Spacer()
-                    Button("Import…") {
-                        vm.showPairingImporter = true
-                    }
-                    .buttonStyle(.bordered)
+        Group {
+            if #available(iOS 16, *) {
+                NavigationStack {
+                    mainContent
                 }
-                .padding(.horizontal)
+            } else {
+                NavigationView {
+                    mainContent
+                }
+                .navigationViewStyle(.stack)
+            }
+        }
+    }
 
-                // VPN reminder
-                Label(
-                    "LocalDevVPN (or SideStore VPN) must be active before installing.",
-                    systemImage: "network"
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Divider()
-
-                // IPA selection
-                Button {
-                    vm.showIpaImporter = true
-                } label: {
-                    Label(
-                        vm.ipaURL.map { $0.lastPathComponent } ?? "Select .ipa File",
-                        systemImage: "doc.badge.plus"
-                    )
-                    .frame(maxWidth: .infinity)
+    @ViewBuilder
+    private var mainContent: some View {
+        VStack(spacing: 20) {
+            // Pairing status
+            HStack {
+                Image(systemName: vm.hasPairing ? "checkmark.seal.fill" : "xmark.seal")
+                    .foregroundStyle(vm.hasPairing ? .green : .red)
+                Text(vm.hasPairing ? "Pairing file loaded" : "No pairing file")
+                    .font(.subheadline)
+                Spacer()
+                Button("Import…") {
+                    vm.showPairingImporter = true
                 }
                 .buttonStyle(.bordered)
-                .padding(.horizontal)
-
-                // Install button
-                Button {
-                    Task { await vm.install() }
-                } label: {
-                    if vm.isInstalling {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                    } else {
-                        Text("Install IPA")
-                            .frame(maxWidth: .infinity)
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(!vm.canInstall || vm.isInstalling)
-                .padding(.horizontal)
-
-                // Progress
-                if vm.isInstalling || vm.progress > 0 {
-                    ProgressView(value: Double(vm.progress), total: 100)
-                        .padding(.horizontal)
-                    Text("\(vm.progress)%")
-                        .font(.caption.monospacedDigit())
-                }
-
-                // Log
-                ScrollView {
-                    Text(vm.log)
-                        .font(.system(.caption, design: .monospaced))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                }
-                .frame(maxHeight: 220)
-                .padding(8)
-                .background(Color(.secondarySystemBackground))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .padding(.horizontal)
-
-                Spacer()
             }
-            .padding(.vertical)
-            .navigationTitle("AppStoreMinus")
-            .fileImporter(
-                isPresented: $vm.showPairingImporter,
-                allowedContentTypes: [.propertyList, .data],
-                allowsMultipleSelection: false
-            ) { result in
-                vm.handlePairingImport(result)
+            .padding(.horizontal)
+
+            // VPN reminder
+            Label(
+                "LocalDevVPN (or SideStore VPN) must be active before installing.",
+                systemImage: "network"
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Divider()
+
+            // IPA selection
+            Button {
+                vm.showIpaImporter = true
+            } label: {
+                Label(
+                    vm.ipaURL.map { $0.lastPathComponent } ?? "Select .ipa File",
+                    systemImage: "doc.badge.plus"
+                )
+                .frame(maxWidth: .infinity)
             }
-            .fileImporter(
-                isPresented: $vm.showIpaImporter,
-                allowedContentTypes: [UTType(filenameExtension: "ipa") ?? .data],
-                allowsMultipleSelection: false
-            ) { result in
-                vm.handleIpaImport(result)
+            .buttonStyle(.bordered)
+            .padding(.horizontal)
+
+            // Install button
+            Button {
+                Task { await vm.install() }
+            } label: {
+                if vm.isInstalling {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                } else {
+                    Text("Install IPA")
+                        .frame(maxWidth: .infinity)
+                }
             }
+            .buttonStyle(.borderedProminent)
+            .disabled(!vm.canInstall || vm.isInstalling)
+            .padding(.horizontal)
+
+            // Progress
+            if vm.isInstalling || vm.progress > 0 {
+                ProgressView(value: Double(vm.progress), total: 100)
+                    .padding(.horizontal)
+                Text("\(vm.progress)%")
+                    .font(.caption.monospacedDigit())
+            }
+
+            // Log
+            ScrollView {
+                Text(vm.log)
+                    .font(.system(.caption, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+            .frame(maxHeight: 220)
+            .padding(8)
+            .background(.regularMaterial)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal)
+
+            Spacer()
+        }
+        .padding(.vertical)
+        .navigationTitle("AppStoreMinus")
+        .fileImporter(
+            isPresented: $vm.showPairingImporter,
+            allowedContentTypes: [.propertyList, .data],
+            allowsMultipleSelection: false
+        ) { result in
+            vm.handlePairingImport(result)
+        }
+        .fileImporter(
+            isPresented: $vm.showIpaImporter,
+            allowedContentTypes: [UTType(filenameExtension: "ipa") ?? .data],
+            allowsMultipleSelection: false
+        ) { result in
+            vm.handleIpaImport(result)
         }
     }
 }
@@ -173,17 +188,22 @@ final class InstallViewModel: ObservableObject {
         let pairingPath = pairing.path
         let ipaPath = ipa.path
 
-        // Run the blocking FFI call off the main actor
+        // Strong ref for the duration of the install only.
+        // Using a local `let` (not `[weak self]`) avoids:
+        //  - the weak-vs-strong capture disagreement, and
+        //  - the Swift 6 "captured var 'self' in concurrently-executing code" error.
+        let viewModel = self
+
         let code: Int32 = await withCheckedContinuation { cont in
             DispatchQueue.global(qos: .userInitiated).async {
                 let result = RustBridge.install(
                     pairingPath: pairingPath,
                     ipaPath: ipaPath
-                ) { [weak self] pct, msg in
+                ) { pct, msg in
                     Task { @MainActor in
-                        self?.progress = pct
+                        viewModel.progress = pct
                         if let msg, !msg.isEmpty {
-                            self?.appendLog(msg)
+                            viewModel.appendLog(msg)
                         }
                     }
                 }
