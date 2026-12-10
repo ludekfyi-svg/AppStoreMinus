@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 internal import Combine
 
-private enum ActiveImporter: Identifiable {
+private enum ActiveImporter: String, Identifiable {
     case pairing
     case ipa
 
@@ -12,15 +12,16 @@ private enum ActiveImporter: Identifiable {
 struct ContentView: View {
     @StateObject private var vm = InstallViewModel()
     @State private var activeImporter: ActiveImporter?
+    @State private var showImporter = false
 
     private var allowedContentTypes: [UTType] {
         switch activeImporter {
         case .pairing:
-            return [.propertyList, .data]
+            return [.propertyList, .xmlPropertyList, .data, .item]
         case .ipa:
-            return [UTType(filenameExtension: "ipa") ?? .data]
+            return [UTType(filenameExtension: "ipa") ?? .data, .data, .item]
         case nil:
-            return [.data]
+            return [.data, .item]
         }
     }
 
@@ -37,15 +38,17 @@ struct ContentView: View {
                 .navigationViewStyle(.stack)
             }
         }
+        .onChange(of: showImporter) { newValue in
+            vm.logEvent("showImporter -> \(newValue) (active: \(activeImporter?.rawValue ?? "nil"))")
+        }
         .fileImporter(
-            isPresented: Binding(
-                get: { activeImporter != nil },
-                set: { if !$0 { activeImporter = nil } }
-            ),
+            isPresented: $showImporter,
             allowedContentTypes: allowedContentTypes,
             allowsMultipleSelection: false
         ) { result in
             let current = activeImporter
+            vm.logEvent(".fileImporter returned (active was: \(current?.rawValue ?? "nil"))")
+            showImporter = false
             activeImporter = nil
             switch current {
             case .pairing:
@@ -53,9 +56,15 @@ struct ContentView: View {
             case .ipa:
                 vm.handleIpaImport(result)
             case nil:
-                break
+                vm.logEvent("WARNING: callback ran with activeImporter == nil")
             }
         }
+    }
+
+    private func openImporter(_ type: ActiveImporter) {
+        vm.logEvent("Tap '\(type.rawValue)' -> setting activeImporter=\(type.rawValue), showImporter=true")
+        activeImporter = type
+        showImporter = true
     }
 
     @ViewBuilder
@@ -69,7 +78,7 @@ struct ContentView: View {
                     .font(.subheadline)
                 Spacer()
                 Button("Import…") {
-                    activeImporter = .pairing
+                    openImporter(.pairing)
                 }
                 .buttonStyle(.bordered)
             }
@@ -90,7 +99,7 @@ struct ContentView: View {
 
             // IPA selection
             Button {
-                activeImporter = .ipa
+                openImporter(.ipa)
             } label: {
                 Label(
                     vm.ipaURL.map { $0.lastPathComponent } ?? "Select .ipa File",
@@ -162,60 +171,88 @@ final class InstallViewModel: ObservableObject {
     }
 
     init() {
-        // Try to load previously persisted pairing file
         if let url = Self.persistedPairingURL(), FileManager.default.fileExists(atPath: url.path) {
             pairingURL = url
             hasPairing = true
-            appendLog("Loaded saved pairing file.")
+            appendLog("Loaded saved pairing file: \(url.path)")
+        } else {
+            appendLog("No saved pairing file on launch.")
         }
+    }
+
+    func logEvent(_ line: String) {
+        appendLog("[LOG] \(line)")
     }
 
     func handlePairingImport(_ result: Result<[URL], Error>) {
         switch result {
         case .success(let urls):
-            guard let src = urls.first else { return }
+            logEvent("Pairing URLs count: \(urls.count)")
+            for (idx, u) in urls.enumerated() {
+                logEvent("  [\(idx)] name=\(u.lastPathComponent) scheme=\(u.scheme ?? "nil") path=\(u.path)")
+            }
+            guard let src = urls.first else {
+                logEvent("Pairing urls.first is nil")
+                return
+            }
             do {
-                let dest = try Self.copyToAppSupport(src, name: "device.mobiledevicepairing")
+                let dest = try Self.copyToAppSupport(src, name: "device.mobiledevicepairing") { [weak self] msg in
+                    Task { @MainActor in self?.logEvent(msg) }
+                }
                 pairingURL = dest
                 hasPairing = true
-                appendLog("Pairing file imported.")
+                appendLog("Pairing file imported to: \(dest.path)")
             } catch {
-                appendLog("Failed to import pairing: \(error.localizedDescription)")
+                let nsErr = error as NSError
+                appendLog("Failed to import pairing: \(nsErr.localizedDescription) (domain=\(nsErr.domain) code=\(nsErr.code))")
             }
         case .failure(let err):
-            appendLog("Import cancelled or failed: \(err.localizedDescription)")
+            let nsErr = err as NSError
+            appendLog("Pairing import failed/cancelled: \(nsErr.localizedDescription) (domain=\(nsErr.domain) code=\(nsErr.code))")
         }
     }
 
     func handleIpaImport(_ result: Result<[URL], Error>) {
         switch result {
         case .success(let urls):
-            guard let src = urls.first else { return }
-            // Keep security-scoped access for the duration of the install
-            guard src.startAccessingSecurityScopedResource() else {
-                appendLog("Cannot access selected IPA.")
+            logEvent("IPA URLs count: \(urls.count)")
+            for (idx, u) in urls.enumerated() {
+                logEvent("  [\(idx)] name=\(u.lastPathComponent) scheme=\(u.scheme ?? "nil") path=\(u.path)")
+            }
+            guard let src = urls.first else {
+                logEvent("IPA urls.first is nil")
+                return
+            }
+            let scoped = src.startAccessingSecurityScopedResource()
+            logEvent("IPA startAccessingSecurityScopedResource -> \(scoped)")
+            let exists = FileManager.default.fileExists(atPath: src.path)
+            logEvent("IPA fileExists at path -> \(exists)")
+            if !scoped && !exists {
+                appendLog("Cannot access selected IPA (scoped=false, exists=false).")
                 return
             }
             ipaURL = src
             appendLog("Selected IPA: \(src.lastPathComponent)")
         case .failure(let err):
-            appendLog("IPA select failed: \(err.localizedDescription)")
+            let nsErr = err as NSError
+            appendLog("IPA import failed/cancelled: \(nsErr.localizedDescription) (domain=\(nsErr.domain) code=\(nsErr.code))")
         }
     }
 
     func install() async {
-        guard let pairing = pairingURL, let ipa = ipaURL else { return }
+        guard let pairing = pairingURL, let ipa = ipaURL else {
+            logEvent("Install guard failed: pairing=\(pairingURL?.path ?? "nil"), ipa=\(ipaURL?.path ?? "nil")")
+            return
+        }
         isInstalling = true
         progress = 0
         appendLog("Starting install…")
 
         let pairingPath = pairing.path
         let ipaPath = ipa.path
+        logEvent("pairingPath=\(pairingPath)")
+        logEvent("ipaPath=\(ipaPath)")
 
-        // Strong ref for the duration of the install only.
-        // Using a local `let` (not `[weak self]`) avoids:
-        //  - the weak-vs-strong capture disagreement, and
-        //  - the Swift 6 "captured var 'self' in concurrently-executing code" error.
         let viewModel = self
 
         let code: Int32 = await withCheckedContinuation { cont in
@@ -265,17 +302,29 @@ final class InstallViewModel: ObservableObject {
         try? appSupportDir().appendingPathComponent("device.mobiledevicepairing")
     }
 
-    private static func copyToAppSupport(_ src: URL, name: String) throws -> URL {
+    private static func copyToAppSupport(
+        _ src: URL,
+        name: String,
+        log: (String) -> Void
+    ) throws -> URL {
         let dest = try appSupportDir().appendingPathComponent(name)
+        log("copyToAppSupport dest=\(dest.path)")
         let fm = FileManager.default
         if fm.fileExists(atPath: dest.path) {
+            log("Removing existing file at dest")
             try fm.removeItem(at: dest)
         }
-        guard src.startAccessingSecurityScopedResource() else {
-            throw NSError(domain: "AppStoreMinus", code: 1, userInfo: [NSLocalizedDescriptionKey: "No access"])
+        let scoped = src.startAccessingSecurityScopedResource()
+        log("startAccessingSecurityScopedResource -> \(scoped)")
+        defer {
+            if scoped {
+                src.stopAccessingSecurityScopedResource()
+                log("stopAccessingSecurityScopedResource called")
+            }
         }
-        defer { src.stopAccessingSecurityScopedResource() }
+        log("src fileExists before copy -> \(fm.fileExists(atPath: src.path))")
         try fm.copyItem(at: src, to: dest)
+        log("copyItem succeeded")
         return dest
     }
 }
