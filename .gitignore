@@ -35,7 +35,7 @@ playground.xcworkspace
 #
 # We recommend against adding the Pods directory to your .gitignore. However
 # you should judge for yourself, the pros and cons are mentioned at:
-# https://guides.cocoapods.org/using/using-cocoapods.html#should-i-check-the-pods-directory-into-source-control
+# https://guides.cocoapods.org/using/using-cocoapods.html#should-i-check-in-the-pods-directory-into-source-control
 #
 # Pods/
 #
@@ -52,11 +52,27 @@ Carthage/Build/
 # fastlane
 #
 # It is recommended to not store the screenshots in the git repo.
-# Instead, use fastlane to re-generate the screenshots whenever they are needed.
+# Instead use fastlane to re-generate the screenshots whenever they are needed.
 # For more information about the recommended setup visit:
-# https://docs.fastlane.tools/best-practices/source-control/#source-control
+# https://docs.fastlane.tools/best-practices/source-control#
 
 fastlane/report.xml
 fastlane/Preview.html
 fastlane/screenshots/**/*.png
 fastlane/test_output
+
+# Rust / Cargo
+/target/
+**/*.rs.bk
+
+# Cargo lockfile is COMMITTED deliberately: this is effectively a binary
+# crate, so we keep Cargo.lock checked in for reproducible builds.
+
+# Generated FFI artifacts (rebuilt by build-rust.sh — do not commit)
+AppStoreMinusBridge/include/appstore_minus.h
+
+# Device pairing files are credentials — never commit these
+*.mobiledevicepairing
+
+# macOS
+.DS_Store
